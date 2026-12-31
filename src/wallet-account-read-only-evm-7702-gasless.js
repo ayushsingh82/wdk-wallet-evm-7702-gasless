@@ -382,7 +382,7 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
 
     const outcome = userOpReceipt
       ? { success: userOpReceipt.success, fee: userOpReceipt.actualGasCost }
-      : await this._findUserOperationOutcome(hash, info.receipt)
+      : this._findUserOperationOutcome(hash, info.receipt)
 
     return {
       ...transaction,
@@ -393,12 +393,13 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
   }
 
   /** @private */
-  async _findUserOperationOutcome (hash, receipt) {
-    const entryPointAddress = await this._getEntryPointAddress()
+  _findUserOperationOutcome (hash, receipt) {
+    // The user operation may have gone through another EntryPoint version than the configured one.
+    const entryPointAddresses = [...ENTRY_POINT_VERSIONS.values()].map(({ address }) => address.toLowerCase())
     const { topicHash } = USER_OPERATION_EVENT_ABI.getEvent('UserOperationEvent')
 
     const log = receipt?.logs?.find(({ address, topics }) =>
-      address.toLowerCase() === entryPointAddress.toLowerCase() &&
+      entryPointAddresses.includes(address.toLowerCase()) &&
       topics[0] === topicHash &&
       topics[1].toLowerCase() === hash.toLowerCase())
 

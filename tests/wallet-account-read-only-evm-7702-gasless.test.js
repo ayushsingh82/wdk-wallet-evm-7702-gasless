@@ -855,6 +855,15 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         expect(info.userOperationReceipt).toBe(null)
       })
 
+      test('finds the UserOperationEvent of an EntryPoint version other than the configured one', async () => {
+        mockMissingReceipt([userOperationEventLog({ address: actualAk.ENTRYPOINT_V9 })])
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info.success).toBe(false)
+        expect(info.fee).toBe(42n)
+      })
+
       test.each([
         ['there is no UserOperationEvent', []],
         ['the event is for another user operation', [userOperationEventLog({ userOpHash: DUMMY_TX_HASH })]],
