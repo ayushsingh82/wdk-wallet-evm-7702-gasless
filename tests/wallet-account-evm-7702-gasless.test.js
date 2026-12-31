@@ -1145,7 +1145,8 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
       test('should not send when the paymaster raises the token cost above the approved fee', async () => {
         const approvalError = new actualAk.AbstractionKitError(
           'PAYMASTER_ERROR',
-          'the token paymaster approval (600000) is below the token cost of the finished UserOperation (700000).'
+          'the token paymaster approval (600000) is below the token cost of the finished UserOperation (700000).',
+          { context: { approveAmount: '600000', tokenCost: '700000', quotedTokenCost: '500000' } }
         )
         createPaymasterUserOperationMock.mockRejectedValue(approvalError)
 

@@ -571,8 +571,29 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
 
         const pmAccount = new WalletAccountReadOnlyEvm7702Gasless(ADDRESS, PAYMASTER_TOKEN_CONFIG)
 
-        await expect(pmAccount.quoteSendTransaction({ to: SPENDER, value: 1, data: '0x' }))
-          .rejects.toThrow(/paymasterAddress mismatch.*0x1111111111111111111111111111111111111111/)
+        const promise = pmAccount.quoteSendTransaction({ to: SPENDER, value: 1, data: '0x' })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('paymasterAddress mismatch: configured 0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402 but the paymaster RPC returned 0x1111111111111111111111111111111111111111.')
+      })
+
+      test.each([
+        ['no paymaster', null, 'The paymaster RPC returned no paymaster for the user operation.'],
+        ['another paymaster', '0x1111111111111111111111111111111111111111', 'paymasterAddress mismatch: the paymaster RPC quoted 0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402 for the ERC-20 approval but returned 0x1111111111111111111111111111111111111111.']
+      ])('should throw ConfigurationError when the ERC-20 approval was quoted for the configured paymaster but the paymaster RPC returns %s', async (_, finalPaymaster, message) => {
+        const approvalError = new actualAk.AbstractionKitError(
+          'PAYMASTER_ERROR',
+          'token paymaster mismatch',
+          { context: { approveSpender: '0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402', finalPaymaster } }
+        )
+        createPaymasterUserOperationMock.mockRejectedValue(approvalError)
+
+        const pmAccount = new WalletAccountReadOnlyEvm7702Gasless(ADDRESS, PAYMASTER_TOKEN_CONFIG)
+
+        const promise = pmAccount.quoteSendTransaction({ to: SPENDER, value: 1, data: '0x' })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toMatchObject({ message, cause: approvalError })
       })
 
       test('should throw in paymaster token mode when the paymaster RPC returns no paymaster', async () => {

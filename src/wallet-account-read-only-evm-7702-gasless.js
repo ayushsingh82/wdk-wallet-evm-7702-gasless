@@ -734,6 +734,17 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
           (error.message.includes('AA50') || error.cause?.message?.includes('AA50'))) {
         throw new Error('Simulation failed: not enough funds in the account to repay the paymaster.')
       }
+
+      // AbstractionKit throws this when the ERC-20 approval is not for the final paymaster.
+      if (error instanceof AbstractionKitError && error.context?.approveSpender !== undefined) {
+        const { approveSpender, finalPaymaster } = error.context
+
+        throw new ConfigurationError(finalPaymaster
+          ? `paymasterAddress mismatch: the paymaster RPC quoted ${approveSpender} for the ERC-20 approval but returned ${finalPaymaster}.`
+          : 'The paymaster RPC returned no paymaster for the user operation.',
+        { cause: error })
+      }
+
       throw error
     }
 
