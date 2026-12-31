@@ -34,8 +34,8 @@ const DUMMY_EVM_TX_INFO = {
   hash: DUMMY_TX_HASH,
   finality: 'confirmed',
   success: true,
-  block: '0x' + '22'.repeat(32),
-  fee: 21_000n * 2_000_000_000n,
+  block: 12345,
+  fee: 21_000n * 3_000_000_000n,
   confirmations: 3,
   receipt: DUMMY_TX_RECEIPT
 }
@@ -830,12 +830,12 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         expect(info.success).toBe(false)
       })
 
-      const userOperationEventLog = ({ address = actualAk.ENTRYPOINT_V8, userOpHash = DUMMY_USER_OP_HASH } = {}) => {
+      const userOperationEventLog = ({ address = actualAk.ENTRYPOINT_V8, userOpHash = DUMMY_USER_OP_HASH, success = false } = {}) => {
         const abi = new Interface(['event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'])
 
         return {
           address,
-          ...abi.encodeEventLog('UserOperationEvent', [userOpHash, ZeroAddress, ZeroAddress, 0n, false, 42n, 21_000n])
+          ...abi.encodeEventLog('UserOperationEvent', [userOpHash, ZeroAddress, ZeroAddress, 0n, success, 42n, 21_000n])
         }
       }
 
@@ -845,22 +845,43 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         evmGetTransactionMock.mockResolvedValue({ ...DUMMY_EVM_TX_INFO, receipt: { ...DUMMY_TX_RECEIPT, logs } })
       }
 
-      test('takes success and fee from the UserOperationEvent when the user operation receipt is missing', async () => {
-        mockMissingReceipt([userOperationEventLog()])
+      test.each([true, false])('takes success (%s) and fee from the UserOperationEvent when the user operation receipt is missing', async (success) => {
+        const logs = [userOperationEventLog({ success })]
+
+        mockMissingReceipt(logs)
 
         const info = await account.getTransaction(DUMMY_USER_OP_HASH)
 
-        expect(info.success).toBe(false)
+        expect(info).toEqual({
+          hash: DUMMY_USER_OP_HASH,
+          finality: 'confirmed',
+          success,
+          block: DUMMY_EVM_TX_INFO.block,
+          fee: 42n,
+          confirmations: 3,
+          receipt: { ...DUMMY_TX_RECEIPT, logs },
+          userOperationReceipt: null
+        })
+        expect(getUserOperationByHashMock).toHaveBeenCalledWith(DUMMY_USER_OP_HASH)
+        expect(getUserOperationReceiptMock).toHaveBeenCalledWith(DUMMY_USER_OP_HASH)
+        expect(evmGetTransactionMock).toHaveBeenCalledWith(DUMMY_TX_HASH)
+      })
+
+      test('finds the UserOperationEvent when the given hash is upper case', async () => {
+        mockMissingReceipt([userOperationEventLog({ success: true })])
+
+        const info = await account.getTransaction('0x' + DUMMY_USER_OP_HASH.slice(2).toUpperCase())
+
+        expect(info.success).toBe(true)
         expect(info.fee).toBe(42n)
-        expect(info.userOperationReceipt).toBe(null)
       })
 
       test('finds the UserOperationEvent of an EntryPoint version other than the configured one', async () => {
-        mockMissingReceipt([userOperationEventLog({ address: actualAk.ENTRYPOINT_V9 })])
+        mockMissingReceipt([userOperationEventLog({ address: actualAk.ENTRYPOINT_V9, success: true })])
 
         const info = await account.getTransaction(DUMMY_USER_OP_HASH)
 
-        expect(info.success).toBe(false)
+        expect(info.success).toBe(true)
         expect(info.fee).toBe(42n)
       })
 
@@ -876,6 +897,35 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         expect(info.finality).toBe('confirmed')
         expect(info.success).toBeUndefined()
         expect(info.fee).toBeUndefined()
+      })
+
+      test('ignores the other events of the bundling transaction', async () => {
+        const abi = new Interface([
+          'event BeforeExecution()',
+          'event UserOperationRevertReason(bytes32 indexed userOpHash, address indexed sender, uint256 nonce, bytes revertReason)'
+        ])
+
+        mockMissingReceipt([
+          { address: actualAk.ENTRYPOINT_V8, ...abi.encodeEventLog('BeforeExecution', []) },
+          userOperationEventLog({ userOpHash: DUMMY_TX_HASH, success: true }),
+          { address: actualAk.ENTRYPOINT_V8, ...abi.encodeEventLog('UserOperationRevertReason', [DUMMY_USER_OP_HASH, ZeroAddress, 0n, '0x']) },
+          userOperationEventLog({ success: false })
+        ])
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info.success).toBe(false)
+        expect(info.fee).toBe(42n)
+      })
+
+      test('leaves success and fee unset while the bundling transaction is pending', async () => {
+        getUserOperationByHashMock.mockResolvedValue({ transactionHash: DUMMY_TX_HASH })
+        getUserOperationReceiptMock.mockResolvedValue(null)
+        evmGetTransactionMock.mockResolvedValue({ hash: DUMMY_TX_HASH, finality: 'pending', confirmations: 0, receipt: null })
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info).toEqual({ hash: DUMMY_USER_OP_HASH, finality: 'pending', confirmations: 0, receipt: null, userOperationReceipt: null })
       })
 
       test('returns pending when the user operation is known but not yet mined', async () => {
