@@ -338,8 +338,9 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * a send.
    *
    * An already-signed user operation (as returned by `signTransaction`) may also be passed; in that
-   * case its fee is read from its own gas fields (in token-paymaster mode this reflects the native
-   * gas ceiling, not the token amount) and no gas-estimation or paymaster round-trip is performed.
+   * case no gas-estimation or paymaster round-trip is performed. Its fee is 0 in sponsored mode if
+   * the operation has a paymaster; otherwise it is read from the operation's own gas fields (in
+   * token-paymaster mode this reflects the native gas ceiling, not the token amount).
    *
    * @param {EvmTransaction | EvmTransaction[] | UserOperationV8} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed user operation.
    * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
@@ -362,7 +363,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
     const { isSponsored } = mergedConfig
 
     if (WalletAccountEvm7702Gasless._isSignedUserOperation(tx)) {
-      return { fee: isSponsored ? 0n : WalletAccountEvm7702Gasless._getSignedUserOperationFee(tx) }
+      return { fee: isSponsored && tx.paymaster ? 0n : WalletAccountEvm7702Gasless._getSignedUserOperationFee(tx) }
     }
 
     if (isSponsored) {
@@ -407,6 +408,9 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * `transactionMaxFee` is in paymaster-token units), so the ceiling only applies when this wallet
    * builds/signs the operation with `transactionMaxFee` configured.
    *
+   * The fee returned for an already-signed user operation is 0 in sponsored mode if the operation has
+   * a paymaster; otherwise it is read from the operation's own gas fields.
+   *
    * @param {EvmTransaction | EvmTransaction[] | UserOperationV8} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed user operation.
    * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<TransactionResult>} The transaction's result.
@@ -432,7 +436,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
     await this._getChainId()
 
     if (WalletAccountEvm7702Gasless._isSignedUserOperation(tx)) {
-      const fee = mergedConfig.isSponsored ? 0n : WalletAccountEvm7702Gasless._getSignedUserOperationFee(tx)
+      const fee = mergedConfig.isSponsored && tx.paymaster ? 0n : WalletAccountEvm7702Gasless._getSignedUserOperationFee(tx)
 
       const hash = await this._broadcastSignedUserOperation(tx)
 

@@ -762,6 +762,12 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
 
     describe('signed user operations', () => {
       const SIGNED_OP = { ...DUMMY_SPONSORED_OP, signature: '0xdeadbeef' }
+      const SIGNED_OP_WITHOUT_PAYMASTER = {
+        ...SIGNED_OP,
+        paymaster: null,
+        paymasterVerificationGasLimit: null,
+        paymasterPostOpGasLimit: null
+      }
 
       test('quoteSendTransaction should quote an already-signed user operation without broadcasting (sponsored)', async () => {
         const { fee } = await account.quoteSendTransaction(SIGNED_OP)
@@ -769,6 +775,13 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         expect(fee).toBe(0n)
         expect(sendUserOperationMock).not.toHaveBeenCalled()
         expect(createUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('quoteSendTransaction should quote a signed user operation without a paymaster from its gas fields (sponsored)', async () => {
+        const { fee } = await account.quoteSendTransaction(SIGNED_OP_WITHOUT_PAYMASTER)
+
+        expect(fee).toBe(1_800_000_000_000_000n)
+        expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
       })
 
       test('quoteSendTransaction should quote an already-signed user operation from its gas fields (token paymaster)', async () => {
@@ -787,6 +800,14 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         expect(fee).toBe(0n)
         expect(sendUserOperationMock).toHaveBeenCalledWith(SIGNED_OP, actualAk.ENTRYPOINT_V8)
         expect(createUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('sendTransaction should report the gas cost of a signed user operation without a paymaster (sponsored)', async () => {
+        const { hash, fee } = await account.sendTransaction(SIGNED_OP_WITHOUT_PAYMASTER)
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(1_800_000_000_000_000n)
+        expect(sendUserOperationMock).toHaveBeenCalledWith(SIGNED_OP_WITHOUT_PAYMASTER, actualAk.ENTRYPOINT_V8)
       })
 
       test('sendTransaction should broadcast an already-signed user operation even when transactionMaxFee is set', async () => {
