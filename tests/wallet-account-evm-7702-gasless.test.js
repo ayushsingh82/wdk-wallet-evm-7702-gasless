@@ -815,6 +815,73 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
       })
     })
 
+    describe.each([
+      ['no paymaster in sponsored mode', SPONSORED_CONFIG, null, 'The paymaster RPC returned no paymaster for the user operation.'],
+      ['no paymaster in paymaster token mode', PAYMASTER_TOKEN_CONFIG, null, 'The paymaster RPC returned no paymaster for the user operation.'],
+      ['another paymaster in paymaster token mode', PAYMASTER_TOKEN_CONFIG, '0x1111111111111111111111111111111111111111', 'paymasterAddress mismatch: configured 0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402 but the paymaster RPC returned 0x1111111111111111111111111111111111111111.']
+    ])('when the paymaster RPC returns %s', (_, config, paymaster, message) => {
+      const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
+      const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
+
+      let ownerAccount
+      let signTypedDataSpy
+
+      beforeEach(() => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_SPONSORED_OP, paymaster }
+        })
+
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: EIP1193_PROVIDER })
+        signTypedDataSpy = jest.spyOn(owner, 'signTypedData')
+        ownerAccount = new WalletAccountEvm7702Gasless(owner, config)
+      })
+
+      afterEach(() => {
+        ownerAccount.dispose()
+      })
+
+      test('signTransaction should throw without signing the user operation', async () => {
+        const promise = ownerAccount.signTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow(message)
+
+        expect(signTypedDataSpy).not.toHaveBeenCalled()
+      })
+
+      test('sendTransaction should throw without signing or sending the user operation', async () => {
+        const promise = ownerAccount.sendTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow(message)
+
+        expect(signTypedDataSpy).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('transfer should throw without signing or sending the user operation', async () => {
+        const promise = ownerAccount.transfer({ token: USDT_MAINNET_ADDRESS, recipient: RECIPIENT, amount: 100n })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow(message)
+
+        expect(signTypedDataSpy).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('approve should throw without signing or sending the user operation', async () => {
+        getAllowanceMock.mockResolvedValue(0n)
+
+        const promise = ownerAccount.approve({ token: USDT_MAINNET_ADDRESS, spender: RECIPIENT, amount: 100n })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow(message)
+
+        expect(signTypedDataSpy).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+    })
+
     describe('quoteSendTransaction', () => {
       const DUMMY_TOKEN_COST = 500_000n
       const TX = { to: ACCOUNT.address, value: 1, data: '0x' }
@@ -838,6 +905,22 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
           userOperation: { ...DUMMY_SPONSORED_OP },
           tokenQuote: { tokenCost: DUMMY_TOKEN_COST }
         })
+      })
+
+      test('should throw in paymaster token mode when the paymaster RPC returns no paymaster', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_SPONSORED_OP, paymaster: null },
+          tokenQuote: { tokenCost: DUMMY_TOKEN_COST }
+        })
+
+        const pmAccount = new WalletAccountEvm7702Gasless(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        const promise = pmAccount.quoteSendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the user operation.')
+
+        pmAccount.dispose()
       })
 
       test('should quote an undeployed EOA with an unsigned authorization and sign nothing', async () => {
@@ -1006,17 +1089,6 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
     describe('sendTransaction', () => {
       const EXPECTED_USER_OP_SIGNATURE = '0x0a0e80ba705b1cae8f6414c3b912e4709e5bcb6cfbf3decb68c775fc82f7068903c0f397aca98fbd946d95c34ff92f858c5263eb6f5796089898e6a9e23c100e1c'
   
-      test('should not sign or send a sponsored transaction when the paymaster RPC returns no paymaster', async () => {
-        createPaymasterUserOperationMock.mockResolvedValue({
-          userOperation: { ...DUMMY_SPONSORED_OP, paymaster: undefined }
-        })
-
-        await expect(account.sendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' }))
-          .rejects.toThrow('The paymaster RPC returned no paymaster for the user operation.')
-
-        expect(sendUserOperationMock).not.toHaveBeenCalled()
-      })
-
       test('should successfully send a sponsored transaction', async () => {
         const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
   

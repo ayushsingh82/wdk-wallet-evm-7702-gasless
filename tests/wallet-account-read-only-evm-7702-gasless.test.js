@@ -598,14 +598,16 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
 
       test('should throw in paymaster token mode when the paymaster RPC returns no paymaster', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
-          userOperation: { ...DUMMY_SPONSORED_OP, paymaster: undefined },
+          userOperation: { ...DUMMY_SPONSORED_OP, paymaster: null },
           tokenQuote: { tokenCost: 500_000n }
         })
 
         const pmAccount = new WalletAccountReadOnlyEvm7702Gasless(ADDRESS, PAYMASTER_TOKEN_CONFIG)
 
-        await expect(pmAccount.quoteSendTransaction({ to: SPENDER, value: 1, data: '0x' }))
-          .rejects.toThrow(new ConfigurationError('The paymaster RPC returned no paymaster for the user operation.'))
+        const promise = pmAccount.quoteSendTransaction({ to: SPENDER, value: 1, data: '0x' })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the user operation.')
       })
 
       test('should fetch gas prices via pimlico_getUserOperationGasPrice when the bundler URL is Pimlico', async () => {
@@ -746,6 +748,20 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
         const { fee } = await account.quoteTransfer(TRANSFER)
 
         expect(fee).toBe(0n)
+      })
+
+      test('should throw in paymaster token mode when the paymaster RPC returns no paymaster', async () => {
+        const pmAccount = new WalletAccountReadOnlyEvm7702Gasless(ADDRESS, PAYMASTER_TOKEN_CONFIG)
+
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_SPONSORED_OP, paymaster: null },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const promise = pmAccount.quoteTransfer({ token: TOKEN_ADDRESS, recipient: SPENDER, amount: 100_000n })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the user operation.')
       })
 
       test('should return the fee in paymaster token base units for non-sponsored transfers', async () => {
