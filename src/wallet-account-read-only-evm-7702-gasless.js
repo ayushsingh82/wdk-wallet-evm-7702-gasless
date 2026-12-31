@@ -128,7 +128,7 @@ import { ConfigurationError } from './errors.js'
  *   Evm7702GaslessPaymasterTokenConfig)} Evm7702GaslessWalletConfig
  */
 
-const USER_OPERATION_EVENT_ABI = new Interface([
+const USER_OPERATION_EVENT_IFACE = new Interface([
   'event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'
 ])
 
@@ -382,7 +382,7 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
 
     const outcome = userOpReceipt
       ? { success: userOpReceipt.success, fee: userOpReceipt.actualGasCost }
-      : this._findUserOperationOutcome(hash, info.receipt)
+      : WalletAccountReadOnlyEvm7702Gasless._findUserOperationOutcome(hash, info.receipt)
 
     return {
       ...transaction,
@@ -390,24 +390,6 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
       hash,
       userOperationReceipt: userOpReceipt
     }
-  }
-
-  /** @private */
-  _findUserOperationOutcome (hash, receipt) {
-    // The user operation may have gone through another EntryPoint version than the configured one.
-    const entryPointAddresses = [...ENTRY_POINT_VERSIONS.values()].map(({ address }) => address.toLowerCase())
-    const { topicHash } = USER_OPERATION_EVENT_ABI.getEvent('UserOperationEvent')
-
-    const log = receipt?.logs?.find(({ address, topics }) =>
-      entryPointAddresses.includes(address.toLowerCase()) &&
-      topics[0] === topicHash &&
-      topics[1].toLowerCase() === hash.toLowerCase())
-
-    if (!log) return {}
-
-    const { success, actualGasCost } = USER_OPERATION_EVENT_ABI.parseLog(log).args
-
-    return { success, fee: actualGasCost }
   }
 
   /**
@@ -901,6 +883,22 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
       this._evmReadOnlyAccount = new WalletAccountReadOnlyEvm(address, { ...this._config, provider: this._provider })
     }
     return this._evmReadOnlyAccount
+  }
+
+  /** @private */
+  static _findUserOperationOutcome (hash, receipt) {
+    // The user operation may have gone through another EntryPoint version than the configured one.
+    const entryPointAddresses = [...ENTRY_POINT_VERSIONS.values()].map(({ address }) => address.toLowerCase())
+    const { topicHash } = USER_OPERATION_EVENT_IFACE.getEvent('UserOperationEvent')
+
+    const log = receipt?.logs.find(({ address, topics }) =>
+      entryPointAddresses.includes(address.toLowerCase()) &&
+      topics[0] === topicHash &&
+      topics[1].toLowerCase() === hash.toLowerCase())
+
+    const event = log && USER_OPERATION_EVENT_IFACE.parseLog(log).args
+
+    return { success: event?.success, fee: event?.actualGasCost }
   }
 
   /** @private */

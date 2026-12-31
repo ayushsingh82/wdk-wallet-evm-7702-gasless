@@ -32,6 +32,8 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
      * @throws {ConfigurationError} If the `provider` option is set to an empty array.
      */
     protected static _buildProvider(config?: Omit<Evm7702GaslessWalletConfig, "transferMaxFee" | "transactionMaxFee">): Provider | undefined;
+    /** @private */
+    private static _findUserOperationOutcome;
     /**
      * Creates a new read-only evm 7702 gasless wallet account.
      *
