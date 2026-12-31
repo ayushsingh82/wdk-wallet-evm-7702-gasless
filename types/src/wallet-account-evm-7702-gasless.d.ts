@@ -158,6 +158,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
+     * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
      */
     signTransaction(tx: EvmTransaction | EvmTransaction[], config?: Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>): Promise<UserOperationV8>;
     /**
@@ -194,6 +195,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
      * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
+     * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
      */
     quoteSendTransaction(tx: EvmTransaction | EvmTransaction[] | UserOperationV8, config?: Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>): Promise<Omit<TransactionResult, "hash">>;
     /**
@@ -218,6 +220,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
+     * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
      */
     sendTransaction(tx: EvmTransaction | EvmTransaction[] | UserOperationV8, config?: Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>): Promise<TransactionResult>;
     /**
@@ -231,6 +234,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
+     * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
      */
     transfer(options: EvmTransferOptions, config?: Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>): Promise<TransferResult>;
     /**

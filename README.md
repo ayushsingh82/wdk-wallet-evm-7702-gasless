@@ -300,7 +300,7 @@ wallet.dispose()  // Dispose all accounts
 |-------|------|-------------|
 | `provider` | `string \| Eip1193Provider \| (string \| Eip1193Provider)[]` | RPC endpoint URL, EIP-1193 provider instance, or failover list mixing both formats |
 | `bundlerUrl` | `string` | URL of the ERC-4337 bundler service |
-| `delegationAddress` | `string` | Address of the smart account implementation to delegate to. Must be an implementation built for the configured `entryPointVersion` |
+| `delegationAddress` | `string` | Address of the smart account implementation to delegate to. Must be an implementation built for the configured `entryPointVersion`. Fixed at construction: a call that sets a different one throws a `ValueError` |
 
 ### Optional Common Fields
 

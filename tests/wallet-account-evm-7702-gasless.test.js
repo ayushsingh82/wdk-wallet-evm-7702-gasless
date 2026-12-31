@@ -1485,6 +1485,57 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
       })
     })
   
+    describe('per-call delegationAddress', () => {
+      const OTHER_DELEGATION_ADDRESS = '0x1111111111111111111111111111111111111111'
+      const TX = { to: ACCOUNT.address, value: 1, data: '0x' }
+      const TRANSFER = { token: USDT_MAINNET_ADDRESS, recipient: ACCOUNT.address, amount: 100n }
+      const ERROR = "The 'delegationAddress' option can only be set when the account is created."
+
+      const calls = [
+        ['quoteSendTransaction', (acct, config) => acct.quoteSendTransaction(TX, config)],
+        ['quoteTransfer', (acct, config) => acct.quoteTransfer(TRANSFER, config)],
+        ['sendTransaction', (acct, config) => acct.sendTransaction(TX, config)],
+        ['signTransaction', (acct, config) => acct.signTransaction(TX, config)],
+        ['transfer', (acct, config) => acct.transfer(TRANSFER, config)]
+      ]
+
+      test.each(calls)('%s should reject a delegationAddress other than the account\'s and sign nothing', async (_name, call) => {
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: EIP1193_PROVIDER })
+        const signAuthorization = jest.spyOn(owner, 'signAuthorization')
+        const signTypedData = jest.spyOn(owner, 'signTypedData')
+        const pmAccount = new WalletAccountEvm7702Gasless(owner, PAYMASTER_TOKEN_CONFIG)
+
+        await expect(call(pmAccount, { delegationAddress: OTHER_DELEGATION_ADDRESS })).rejects.toThrow(ERROR)
+
+        expect(signAuthorization).not.toHaveBeenCalled()
+        expect(signTypedData).not.toHaveBeenCalled()
+        expect(createUserOperationMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test.each(calls)('%s should accept the account\'s own delegationAddress in any case', async (_name, call) => {
+        await expect(call(account, { delegationAddress: SPONSORED_CONFIG.delegationAddress.toLowerCase() })).resolves.toBeDefined()
+      })
+
+      test('should sign the authorization for the account\'s delegationAddress', async () => {
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: EIP1193_PROVIDER })
+        const signAuthorization = jest.spyOn(owner, 'signAuthorization')
+        const sponsoredAccount = new WalletAccountEvm7702Gasless(owner, SPONSORED_CONFIG)
+
+        await sponsoredAccount.sendTransaction(TX)
+
+        expect(signAuthorization).toHaveBeenCalledTimes(1)
+        expect(signAuthorization.mock.calls[0][0].address).toBe(SPONSORED_CONFIG.delegationAddress)
+      })
+
+      test('should key cached quotes on the delegationAddress', () => {
+        const key = (delegationAddress) => WalletAccountEvm7702Gasless._getTxKey(TX, { ...PAYMASTER_TOKEN_CONFIG, delegationAddress })
+
+        expect(key(SPONSORED_CONFIG.delegationAddress)).not.toBe(key(OTHER_DELEGATION_ADDRESS))
+        expect(key(SPONSORED_CONFIG.delegationAddress)).toBe(key(SPONSORED_CONFIG.delegationAddress.toLowerCase()))
+      })
+    })
+
     describe('toReadOnlyAccount', () => {
       test('should return a read-only copy of the account', async () => {
         const readOnlyAccount = await account.toReadOnlyAccount()

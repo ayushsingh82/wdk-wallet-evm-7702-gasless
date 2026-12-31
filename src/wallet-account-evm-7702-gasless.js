@@ -264,15 +264,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async signTransaction (tx, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     const txs = [tx].flat()
     const transactionMaxFee = this._getMaxFee(config, 'transactionMaxFee')
@@ -349,13 +346,10 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async quoteSendTransaction (tx, config) {
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     // Assert the provider is on the configured chain before building anything
     // against a mismatched RPC.
@@ -417,15 +411,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async sendTransaction (tx, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     // Assert the provider is on the configured chain before broadcasting a
     // signed UserOp or before `_getAuthorization` signs a 7702 authorization.
@@ -463,15 +454,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async transfer (options, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     const transferMaxFee = this._getMaxFee(config, 'transferMaxFee')
 
@@ -763,6 +751,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
         value: BigInt(t.value || 0).toString(),
         data: t.data || '0x'
       })),
+      delegationAddress: config.delegationAddress?.toLowerCase() ?? null,
       isSponsored: Boolean(config.isSponsored),
       paymasterToken: config.paymasterToken?.address?.toLowerCase() ?? null,
       paymasterAddress: config.paymasterAddress?.toLowerCase() ?? null,
