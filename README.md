@@ -300,7 +300,7 @@ wallet.dispose()  // Dispose all accounts
 |-------|------|-------------|
 | `provider` | `string \| Eip1193Provider \| (string \| Eip1193Provider)[]` | RPC endpoint URL, EIP-1193 provider instance, or failover list mixing both formats |
 | `bundlerUrl` | `string` | URL of the ERC-4337 bundler service |
-| `delegationAddress` | `string` | Address of the smart account implementation to delegate to. Must be an implementation built for the configured `entryPointVersion` |
+| `delegationAddress` | `string` | Address of the smart account implementation to delegate to. Must be an implementation built for the configured `entryPointVersion`. Fixed at construction: a call that sets a different one throws a `ValueError` |
 
 ### Optional Common Fields
 
@@ -384,7 +384,7 @@ Individual gasless wallet account. Extends `WalletAccountReadOnlyEvm7702Gasless`
 |--------|-------------|---------|
 | `getAddress()` | Returns the EOA address | `Promise<string>` |
 | `sign(message)` | Signs a message | `Promise<string>` |
-| `signTypedData(typedData)` | Signs typed data (EIP-712) | `Promise<string>` |
+| `signTypedData(typedData)` | Signs typed data (EIP-712); throws a `ValueError` for user operations | `Promise<string>` |
 | `verify(message, signature)` | Verifies a message signature | `Promise<boolean>` |
 | `verifyTypedData(typedData, signature)` | Verifies a typed data signature | `Promise<boolean>` |
 | `sendTransaction(tx, config?)` | Sends a transaction via UserOperation | `Promise<{hash, fee}>` |

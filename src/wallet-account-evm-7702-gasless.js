@@ -16,13 +16,13 @@
 
 import { Contract, hexlify, keccak256, randomBytes, toUtf8Bytes } from 'ethers'
 
-import { DisposalError, ValueError } from '@tetherto/wdk-wallet'
+import { AssertionError, DisposalError, ValueError } from '@tetherto/wdk-wallet'
 
 import { WalletAccountEvm } from '@tetherto/wdk-wallet-evm'
 
 import { PrivateKeySignerEvm } from '@tetherto/wdk-wallet-evm/signers'
 
-import { calculateUserOperationMaxGasCost, fetchAccountNonce } from 'abstractionkit'
+import { calculateUserOperationMaxGasCost, fetchAccountNonce, sendJsonRpcRequest } from 'abstractionkit'
 
 import WalletAccountReadOnlyEvm7702Gasless from './wallet-account-read-only-evm-7702-gasless.js'
 
@@ -226,12 +226,20 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
   /**
    * Signs typed data according to EIP-712.
    *
+   * User operations are refused, since signing one here would skip the paymaster and fee checks.
+   * Use {@link signTransaction}, {@link sendTransaction} or {@link transfer} instead.
+   *
    * @param {TypedData} typedData - The typed data to sign.
    * @returns {Promise<string>} The typed data signature.
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If the typed data is a user operation.
    */
   async signTypedData ({ domain, types, message }) {
     this._guardDisposed()
+
+    if (WalletAccountReadOnlyEvm7702Gasless._isUserOperationTypedData({ domain, types, message })) {
+      throw new ValueError("User operations cannot be signed as typed data. Use 'signTransaction' instead.")
+    }
 
     return await this._ownerAccount.signTypedData({ domain, types, message })
   }
@@ -256,15 +264,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async signTransaction (tx, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     const txs = [tx].flat()
     const transactionMaxFee = this._getMaxFee(config, 'transactionMaxFee')
@@ -341,13 +346,10 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async quoteSendTransaction (tx, config) {
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     // Assert the provider is on the configured chain before building anything
     // against a mismatched RPC.
@@ -409,15 +411,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async sendTransaction (tx, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     // Assert the provider is on the configured chain before broadcasting a
     // signed UserOp or before `_getAuthorization` signs a 7702 authorization.
@@ -455,15 +454,12 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {DisposalError} If the account has been disposed.
+   * @throws {ValueError} If `config` sets a `delegationAddress` other than the account's.
    */
   async transfer (options, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, provider: this._provider, ...config }
-
-    if (config) {
-      this._validateConfig(mergedConfig)
-    }
+    const mergedConfig = this._mergeCallConfig(config)
 
     const transferMaxFee = this._getMaxFee(config, 'transferMaxFee')
 
@@ -564,8 +560,18 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
       return null
     }
 
+    // The owner account may be configured for another chain, so its own chain id and nonce are not used.
+    const chainId = await this._getChainId()
+    if (chainId === 0n) {
+      throw new AssertionError('The provider reported chain id 0, which would make the authorization valid on every chain.')
+    }
+
+    const nonce = await sendJsonRpcRequest(this._eip1193Provider, 'eth_getTransactionCount', [await this.getAddress(), 'pending'])
+
     const wdkAuth = await this._ownerAccount.signAuthorization({
-      address: config.delegationAddress
+      address: config.delegationAddress,
+      chainId,
+      nonce: Number(nonce)
     })
 
     return {
@@ -745,6 +751,7 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
         value: BigInt(t.value || 0).toString(),
         data: t.data || '0x'
       })),
+      delegationAddress: config.delegationAddress?.toLowerCase() ?? null,
       isSponsored: Boolean(config.isSponsored),
       paymasterToken: config.paymasterToken?.address?.toLowerCase() ?? null,
       paymasterAddress: config.paymasterAddress?.toLowerCase() ?? null,

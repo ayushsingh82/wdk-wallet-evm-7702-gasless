@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import * as bip39 from 'bip39'
-import { Contract, keccak256, toUtf8Bytes } from 'ethers'
+import { Contract, keccak256, toUtf8Bytes, verifyAuthorization } from 'ethers'
 
-import { DisposalError, ValueError } from '@tetherto/wdk-wallet'
+import { AssertionError, DisposalError, ValueError } from '@tetherto/wdk-wallet'
 
 import { ConfigurationError } from '../src/errors.js'
 
@@ -562,6 +562,37 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
   
         expect(signature).toBe(EXPECTED_TYPED_DATA_SIGNATURE)
       })
+
+      test.each([
+        ['0.8', actualAk.Simple7702Account, actualAk.ENTRYPOINT_V8],
+        ['0.9', actualAk.Simple7702AccountV09, actualAk.ENTRYPOINT_V9]
+      ])('should throw if the typed data is a user operation for EntryPoint v%s', async (_, Account, entrypointAddress) => {
+        const typedData = Account.getUserOperationEip712Data(DUMMY_SPONSORED_OP, 1n, { entrypointAddress })
+
+        await expect(account.signTypedData(typedData)).rejects.toThrow(ValueError)
+      })
+
+      test('should throw if the types contain a user operation, whatever the verifying contract', async () => {
+        const { types, message } = actualAk.Simple7702Account.getUserOperationEip712Data(DUMMY_SPONSORED_OP, 1n)
+
+        await expect(account.signTypedData({ domain: TYPED_DATA_DOMAIN, types, message })).rejects.toThrow(ValueError)
+      })
+
+      test('should throw if the verifying contract is a lowercase EntryPoint address', async () => {
+        await expect(account.signTypedData({
+          domain: { ...TYPED_DATA_DOMAIN, verifyingContract: actualAk.ENTRYPOINT_V8.toLowerCase() },
+          types: TYPED_DATA_TYPES,
+          message: TYPED_DATA_MESSAGE
+        })).rejects.toThrow(ValueError)
+      })
+
+      test('should sign typed data without a verifying contract', async () => {
+        const { verifyingContract, ...domain } = TYPED_DATA_DOMAIN
+
+        const signature = await account.signTypedData({ domain, types: TYPED_DATA_TYPES, message: TYPED_DATA_MESSAGE })
+
+        expect(signature).toMatch(/^0x[0-9a-f]{130}$/)
+      })
     })
   
     describe('signTransaction', () => {
@@ -930,12 +961,63 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
 
         await pmAccount.sendTransaction(TX)
 
-        expect(signAuthorizationSpy).toHaveBeenCalledWith({ address: PAYMASTER_TOKEN_CONFIG.delegationAddress })
+        expect(signAuthorizationSpy).toHaveBeenCalledWith({
+          address: PAYMASTER_TOKEN_CONFIG.delegationAddress,
+          chainId: 1n,
+          nonce: 0
+        })
         expect(createUserOperationMock).toHaveBeenCalledTimes(2)
         expect(createUserOperationMock.mock.calls[1][3].eip7702Auth).toEqual(expectedAuth)
 
         pmAccount.dispose()
       })
+
+      test("should sign the authorization with this wallet's chain id and nonce when the owner account is on another chain", async () => {
+        const providerOn = (chainId, nonce) => ({
+          request: jest.fn(async ({ method }) => {
+            if (method === 'eth_chainId') return chainId
+            if (method === 'eth_getCode') return '0x'
+            if (method === 'eth_getTransactionCount') return nonce
+            return '0x1'
+          })
+        })
+        sendJsonRpcRequestMock.mockImplementation(actualAk.sendJsonRpcRequest)
+        const provider = providerOn('0xa', '0x5')
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: providerOn('0x1', '0x2'), chainId: 1 })
+        const pmAccount = new WalletAccountEvm7702Gasless(owner, { ...PAYMASTER_TOKEN_CONFIG, provider })
+
+        await pmAccount.sendTransaction(TX)
+
+        const { eip7702Auth } = createUserOperationMock.mock.calls.at(-1)[3]
+        expect(eip7702Auth.chainId).toBe(10n)
+        expect(eip7702Auth.nonce).toBe(5n)
+        expect(provider.request.mock.calls.map(([request]) => request))
+          .toContainEqual({ method: 'eth_getTransactionCount', params: [ACCOUNT.address, 'pending'] })
+
+        const signer = verifyAuthorization(
+          { address: eip7702Auth.address, chainId: 10n, nonce: 5n },
+          { r: eip7702Auth.r, s: eip7702Auth.s, yParity: Number(eip7702Auth.yParity) }
+        )
+        expect(signer).toBe(ACCOUNT.address)
+
+        pmAccount.dispose()
+      })
+
+      test('should not sign an authorization when the provider reports chain id 0', async () => {
+        sendJsonRpcRequestMock.mockImplementation(actualAk.sendJsonRpcRequest)
+        const provider = {
+          request: async ({ method }) => method === 'eth_getCode' ? '0x' : '0x0'
+        }
+        const owner = createOwner()
+        const spies = spyOnSigning(owner)
+        const pmAccount = new WalletAccountEvm7702Gasless(owner, { ...PAYMASTER_TOKEN_CONFIG, provider })
+
+        await expect(pmAccount.sendTransaction(TX)).rejects.toThrow(AssertionError)
+        expectNothingSigned(spies)
+
+        pmAccount.dispose()
+      })
+
       test('should omit the EIP-7702 authorization when quoting for an already-delegated EOA', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
           userOperation: { ...DUMMY_SPONSORED_OP },
@@ -1403,6 +1485,57 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
       })
     })
   
+    describe('per-call delegationAddress', () => {
+      const OTHER_DELEGATION_ADDRESS = '0x1111111111111111111111111111111111111111'
+      const TX = { to: ACCOUNT.address, value: 1, data: '0x' }
+      const TRANSFER = { token: USDT_MAINNET_ADDRESS, recipient: ACCOUNT.address, amount: 100n }
+      const ERROR = "The 'delegationAddress' option can only be set when the account is created."
+
+      const calls = [
+        ['quoteSendTransaction', (acct, config) => acct.quoteSendTransaction(TX, config)],
+        ['quoteTransfer', (acct, config) => acct.quoteTransfer(TRANSFER, config)],
+        ['sendTransaction', (acct, config) => acct.sendTransaction(TX, config)],
+        ['signTransaction', (acct, config) => acct.signTransaction(TX, config)],
+        ['transfer', (acct, config) => acct.transfer(TRANSFER, config)]
+      ]
+
+      test.each(calls)('%s should reject a delegationAddress other than the account\'s and sign nothing', async (_name, call) => {
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: EIP1193_PROVIDER })
+        const signAuthorization = jest.spyOn(owner, 'signAuthorization')
+        const signTypedData = jest.spyOn(owner, 'signTypedData')
+        const pmAccount = new WalletAccountEvm7702Gasless(owner, PAYMASTER_TOKEN_CONFIG)
+
+        await expect(call(pmAccount, { delegationAddress: OTHER_DELEGATION_ADDRESS })).rejects.toThrow(ERROR)
+
+        expect(signAuthorization).not.toHaveBeenCalled()
+        expect(signTypedData).not.toHaveBeenCalled()
+        expect(createUserOperationMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test.each(calls)('%s should accept the account\'s own delegationAddress in any case', async (_name, call) => {
+        await expect(call(account, { delegationAddress: SPONSORED_CONFIG.delegationAddress.toLowerCase() })).resolves.toBeDefined()
+      })
+
+      test('should sign the authorization for the account\'s delegationAddress', async () => {
+        const owner = new actualWalletEvm.WalletAccountEvm(SEED_PHRASE, "0'/0/0", { provider: EIP1193_PROVIDER })
+        const signAuthorization = jest.spyOn(owner, 'signAuthorization')
+        const sponsoredAccount = new WalletAccountEvm7702Gasless(owner, SPONSORED_CONFIG)
+
+        await sponsoredAccount.sendTransaction(TX)
+
+        expect(signAuthorization).toHaveBeenCalledTimes(1)
+        expect(signAuthorization.mock.calls[0][0].address).toBe(SPONSORED_CONFIG.delegationAddress)
+      })
+
+      test('should key cached quotes on the delegationAddress', () => {
+        const key = (delegationAddress) => WalletAccountEvm7702Gasless._getTxKey(TX, { ...PAYMASTER_TOKEN_CONFIG, delegationAddress })
+
+        expect(key(SPONSORED_CONFIG.delegationAddress)).not.toBe(key(OTHER_DELEGATION_ADDRESS))
+        expect(key(SPONSORED_CONFIG.delegationAddress)).toBe(key(SPONSORED_CONFIG.delegationAddress.toLowerCase()))
+      })
+    })
+
     describe('toReadOnlyAccount', () => {
       test('should return a read-only copy of the account', async () => {
         const readOnlyAccount = await account.toReadOnlyAccount()

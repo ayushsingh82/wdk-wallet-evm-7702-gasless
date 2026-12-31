@@ -449,6 +449,14 @@ describe('@tetherto/wdk-wallet-evm-7702-gasless', () => {
     })
 
     describe('quoteSendTransaction', () => {
+      test('should reject a per-call delegationAddress other than the account\'s', async () => {
+        await expect(account.quoteSendTransaction(
+          { to: SPENDER, value: 1, data: '0x' },
+          { delegationAddress: '0x1111111111111111111111111111111111111111' }
+        )).rejects.toThrow("The 'delegationAddress' option can only be set when the account is created.")
+        expect(createUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should re-validate the merged config when a per-call override is provided', async () => {
         await expect(account.quoteSendTransaction(
           { to: SPENDER, value: 1, data: '0x' },
