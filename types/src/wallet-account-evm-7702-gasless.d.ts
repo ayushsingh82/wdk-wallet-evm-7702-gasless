@@ -151,6 +151,8 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @returns {Promise<UserOperationV8>} The signed user operation.
      * @throws {Error} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
      * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
+     * @throws {ConfigurationError} If the paymaster RPC returns no paymaster.
+     * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
@@ -163,6 +165,8 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @returns {Promise<TransactionResult>} The transaction's result.
      * @throws {Error} If trying to approve usdts on ethereum with allowance not equal to zero (due to the usdt allowance reset requirement).
      * @throws {Error} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
+     * @throws {ConfigurationError} If the paymaster RPC returns no paymaster.
+     * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {DisposalError} If the account has been disposed.
      */
@@ -189,6 +193,8 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @param {EvmTransaction | EvmTransaction[] | UserOperationV8} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed user operation.
      * @param {Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>} [config] - If set, overrides the given configuration options.
      * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
+     * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns no paymaster.
+     * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      */
     quoteSendTransaction(tx: EvmTransaction | EvmTransaction[] | UserOperationV8, config?: Partial<Evm7702GaslessPaymasterTokenConfig | Evm7702GaslessSponsorshipPolicyConfig>): Promise<Omit<TransactionResult, "hash">>;
@@ -211,6 +217,8 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @returns {Promise<TransactionResult>} The transaction's result.
      * @throws {Error} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
      * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
+     * @throws {ConfigurationError} If the paymaster RPC returns no paymaster.
+     * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
@@ -224,6 +232,8 @@ export default class WalletAccountEvm7702Gasless extends WalletAccountReadOnlyEv
      * @returns {Promise<TransferResult>} The transfer's result.
      * @throws {Error} If the estimated fee exceeds the configured `transferMaxFee`.
      * @throws {ValueError} If the account configuration sets `transferMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
+     * @throws {ConfigurationError} If the paymaster RPC returns no paymaster.
+     * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC.
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {Error} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {DisposalError} If the account has been disposed.
