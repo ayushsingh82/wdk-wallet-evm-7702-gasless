@@ -710,7 +710,6 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
 
     const paymaster = await this._getPaymaster()
     const paymasterContext = this._buildPaymasterContext(config)
-    const paymasterUrl = config.paymasterUrl || config.bundlerUrl
 
     let sponsoredOp, tokenQuote
     try {
@@ -745,7 +744,7 @@ export default class WalletAccountReadOnlyEvm7702Gasless extends WalletAccountRe
     if (!config.isSponsored &&
         sponsoredOp.paymaster.toLowerCase() !== config.paymasterAddress.toLowerCase()) {
       throw new ConfigurationError(
-        `paymasterAddress mismatch: configured ${config.paymasterAddress} but RPC ${paymasterUrl} returned ${sponsoredOp.paymaster}.`
+        `paymasterAddress mismatch: configured ${config.paymasterAddress} but the paymaster RPC returned ${sponsoredOp.paymaster}.`
       )
     }
 
